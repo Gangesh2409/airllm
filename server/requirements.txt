@@ -1,0 +1,16 @@
+# --- server (always needed) ---
+fastapi>=0.110
+uvicorn[standard]>=0.27
+pydantic>=2.5
+
+# --- inference ---
+# Needed for the real backends. Not needed for AIRLLM_BACKEND=mock or for the test suite,
+# so it is commented out here: uncomment (or `pip install airllm`) when you want to serve
+# real weights. airllm pulls torch>=2.4, transformers, accelerate, safetensors,
+# huggingface-hub, scipy and sentencepiece.
+#
+# airllm>=2.11
+#
+# Optional extras:
+#   pip install bitsandbytes   # only for AIRLLM_COMPRESSION=4bit|8bit (CUDA)
+#   pip install mlx            # only for the Apple-silicon MLX backend

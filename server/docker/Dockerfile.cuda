@@ -1,0 +1,85 @@
+# NVIDIA GPU image. Requires the NVIDIA Container Toolkit on the host and `--gpus all` at run
+# time. On Windows this works through Docker Desktop with the WSL2 backend.
+#
+#   docker build -f docker/Dockerfile.cuda -t airllm-server:cuda .
+#   docker run --rm --gpus all -p 8000:8000 -v airllm-cache:/cache \
+#       -e AIRLLM_MODEL=meta-llama/Llama-3.1-8B-Instruct airllm-server:cuda
+#
+# The point of AirLLM is that the model does NOT need to fit in VRAM: it streams one layer at a
+# time. A 4GB card can serve a 70B model, given the disk for the shards.
+#
+# CUDA version is a build argument because the right choice depends on your GPU and driver. The
+# defaults (CUDA 12.9 / cu129) install torch 2.13, whose GPU architecture list is
+# sm_75, sm_80, sm_86, sm_90, sm_100, sm_120 -- i.e. Turing through Blackwell (RTX 50-series).
+# Check what a built image supports with:
+#
+#   docker run --rm --entrypoint python airllm-server:cuda -c \
+#     "import torch; print(torch.cuda.get_arch_list())"
+#
+# To target a different CUDA release (the host driver must be new enough; `nvidia-smi` reports
+# its CUDA version), override both args together and keep them consistent:
+#
+#   docker build -f docker/Dockerfile.cuda -t airllm-server:cuda \
+#     --build-arg CUDA_IMAGE_TAG=12.6.3-runtime-ubuntu22.04 --build-arg TORCH_INDEX=cu126 .
+#
+# Note that which GPU architectures are compiled in is a property of the torch build, not of the
+# CUDA index alone, so a card older than sm_75 may need an older torch version rather than just a
+# different index.
+
+ARG CUDA_IMAGE_TAG=12.9.1-runtime-ubuntu22.04
+FROM nvidia/cuda:${CUDA_IMAGE_TAG}
+
+# torch's CUDA wheel index. Must be consistent with CUDA_IMAGE_TAG.
+ARG TORCH_INDEX=cu129
+
+ENV PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PIP_NO_CACHE_DIR=1 \
+    DEBIAN_FRONTEND=noninteractive \
+    # Keep every download and the re-split layer shards on one mountable volume, so a container
+    # restart does not re-download the checkpoint.
+    HF_HOME=/cache/huggingface \
+    AIRLLM_LAYER_SHARDS_PATH=/cache/shards \
+    AIRLLM_HOST=0.0.0.0 \
+    AIRLLM_PORT=8000 \
+    AIRLLM_DEVICE=cuda:0
+
+# curl is used by the container healthcheck.
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends python3 python3-pip python3-venv curl \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install into a virtualenv rather than the system interpreter. Ubuntu 24.04+ marks its Python as
+# externally managed (PEP 668) and refuses system-wide pip installs, while 22.04 ships a pip too
+# old for --break-system-packages. A venv works on both, so CUDA_IMAGE_TAG can be either.
+ENV VIRTUAL_ENV=/opt/venv
+RUN python3 -m venv "$VIRTUAL_ENV"
+ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+RUN pip install --upgrade pip
+
+WORKDIR /app
+
+# Its own layer, before the app, so editing source does not re-download several GB of wheels.
+# The CUDA torch wheel pulls the NVIDIA runtime libraries it needs as pip packages, so this is
+# large (~5GB installed) but self-contained.
+RUN pip install --index-url https://download.pytorch.org/whl/${TORCH_INDEX} torch
+
+COPY pyproject.toml README.md ./
+COPY airllm_server ./airllm_server
+# bitsandbytes enables AIRLLM_COMPRESSION=4bit|8bit, which is roughly 3x faster and CUDA-only.
+RUN pip install . && pip install airllm bitsandbytes
+
+# Runs unprivileged; /cache must be writable by this user.
+RUN useradd --create-home --uid 10001 airllm \
+    && mkdir -p /cache/huggingface /cache/shards \
+    && chown -R airllm:airllm /cache /app
+USER airllm
+
+VOLUME ["/cache"]
+EXPOSE 8000
+
+# start-period is generous: the first model load downloads and re-splits the checkpoint.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=300s --retries=3 \
+    CMD curl -fsS http://localhost:8000/health || exit 1
+
+ENTRYPOINT ["airllm-server"]

@@ -1,0 +1,50 @@
+AirLLM OpenAI-compatible server
+Copyright 2026 AirLLM OpenAI-compatible server contributors
+
+Licensed under the Apache License, Version 2.0 (the "License");
+you may not use this file except in compliance with the License.
+You may obtain a copy of the License at
+
+    http://www.apache.org/licenses/LICENSE-2.0
+
+------------------------------------------------------------------------------
+Upstream project
+------------------------------------------------------------------------------
+
+This project is a server wrapper around AirLLM. It does not reimplement or
+vendor AirLLM's inference code; it depends on the published `airllm` package
+and exposes it over an OpenAI-compatible HTTP API.
+
+All of the layer-streaming inference technique that makes large models run on
+small GPUs -- splitting a checkpoint into per-layer shards, holding the model
+on the `meta` device, and streaming one layer's weights onto the accelerator at
+a time -- is the work of the AirLLM project and its authors.
+
+    AirLLM
+    Copyright (c) Gavin Li and the AirLLM contributors
+    https://github.com/lyogavin/airllm
+    Licensed under the Apache License, Version 2.0
+
+If this server is useful to you, the credit for the hard part belongs upstream.
+Please consider starring and supporting AirLLM.
+
+------------------------------------------------------------------------------
+Third-party dependencies
+------------------------------------------------------------------------------
+
+This project depends on, but does not distribute, the following:
+
+    airllm            Apache-2.0   https://github.com/lyogavin/airllm
+    PyTorch           BSD-3-Clause https://github.com/pytorch/pytorch
+    Transformers      Apache-2.0   https://github.com/huggingface/transformers
+    Accelerate        Apache-2.0   https://github.com/huggingface/accelerate
+    FastAPI           MIT          https://github.com/fastapi/fastapi
+    Starlette         BSD-3-Clause https://github.com/encode/starlette
+    Uvicorn           BSD-3-Clause https://github.com/encode/uvicorn
+    Pydantic          MIT          https://github.com/pydantic/pydantic
+    MLX (optional)    MIT          https://github.com/ml-explore/mlx
+    bitsandbytes (opt) MIT         https://github.com/bitsandbytes-foundation/bitsandbytes
+
+Model weights downloaded at run time carry their own licenses, which are the
+responsibility of the operator. Gated repositories such as meta-llama/* require
+accepting their terms on Hugging Face.

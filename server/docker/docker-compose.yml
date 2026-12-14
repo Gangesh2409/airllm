@@ -1,0 +1,73 @@
+# Run from the repository root:
+#
+#   docker compose -f docker/docker-compose.yml up airllm-cpu      # CPU only
+#   docker compose -f docker/docker-compose.yml up airllm-cuda     # NVIDIA GPU
+#   docker compose -f docker/docker-compose.yml up airllm-mock     # no weights, API only
+#
+# The named volume holds both the HuggingFace cache and AirLLM's re-split layer shards, so a
+# restart does not re-download the checkpoint. Budget ~2x the model size.
+
+services:
+  airllm-cpu:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: airllm-server:cpu
+    ports: ["8000:8000"]
+    volumes: ["airllm-cache:/cache"]
+    environment:
+      # A small model by default: on CPU, AirLLM's per-token layer streaming is slow, so a 70B
+      # here would be measured in minutes per token.
+      AIRLLM_MODEL: ${AIRLLM_MODEL:-Qwen/Qwen2.5-0.5B-Instruct}
+      AIRLLM_SERVED_MODEL_NAME: ${AIRLLM_SERVED_MODEL_NAME:-}
+      AIRLLM_DEVICE: cpu
+      AIRLLM_DEFAULT_MAX_TOKENS: ${AIRLLM_DEFAULT_MAX_TOKENS:-128}
+      AIRLLM_API_KEY: ${AIRLLM_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+    restart: unless-stopped
+
+  airllm-cuda:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.cuda
+      args:
+        # Defaults install torch 2.13 for CUDA 12.9 (GPU archs sm_75-sm_120: Turing through
+        # Blackwell). Override both together for a different CUDA release, e.g.
+        # CUDA_IMAGE_TAG=12.6.3-runtime-ubuntu22.04 with TORCH_INDEX=cu126.
+        CUDA_IMAGE_TAG: ${CUDA_IMAGE_TAG:-12.9.1-runtime-ubuntu22.04}
+        TORCH_INDEX: ${TORCH_INDEX:-cu129}
+    image: airllm-server:cuda
+    ports: ["8000:8000"]
+    volumes: ["airllm-cache:/cache"]
+    environment:
+      AIRLLM_MODEL: ${AIRLLM_MODEL:-meta-llama/Llama-3.1-8B-Instruct}
+      AIRLLM_SERVED_MODEL_NAME: ${AIRLLM_SERVED_MODEL_NAME:-}
+      AIRLLM_DEVICE: cuda:0
+      AIRLLM_COMPRESSION: ${AIRLLM_COMPRESSION:-}
+      AIRLLM_API_KEY: ${AIRLLM_API_KEY:-}
+      HF_TOKEN: ${HF_TOKEN:-}
+    # Modern Compose GPU reservation. With older Compose, use `runtime: nvidia` instead.
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
+    restart: unless-stopped
+
+  # No weights, no torch inference: verifies routing, ports, auth and TLS termination in seconds.
+  airllm-mock:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: airllm-server:cpu
+    ports: ["8000:8000"]
+    environment:
+      AIRLLM_BACKEND: mock
+      AIRLLM_MODEL: mock-model
+      AIRLLM_SERVED_MODEL_NAME: ${AIRLLM_SERVED_MODEL_NAME:-gpt-4o-mini}
+    restart: unless-stopped
+
+volumes:
+  airllm-cache:

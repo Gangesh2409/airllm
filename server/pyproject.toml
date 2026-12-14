@@ -1,0 +1,48 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "airllm-openai-server"
+version = "0.1.0"
+description = "OpenAI-compatible FastAPI server wrapping AirLLM (github.com/lyogavin/airllm) layer-streaming inference"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+keywords = ["airllm", "llm", "openai-api", "inference", "fastapi", "layer-streaming"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Framework :: FastAPI",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "pydantic>=2.5",
+]
+
+[project.urls]
+# The upstream inference engine this project wraps. All layer-streaming work is theirs.
+"Upstream project (AirLLM)" = "https://github.com/lyogavin/airllm"
+
+[project.optional-dependencies]
+# The inference stack is optional so the server and its tests can be installed and run
+# anywhere (including machines AirLLM cannot run on) using AIRLLM_BACKEND=mock.
+inference = ["airllm>=2.11"]
+compression = ["bitsandbytes"]
+mlx = ["mlx"]
+test = ["pytest>=7", "httpx>=0.27"]
+
+[project.scripts]
+airllm-server = "airllm_server.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["airllm_server*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
